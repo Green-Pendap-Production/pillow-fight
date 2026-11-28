@@ -557,6 +557,20 @@ local function playEmojiSound(adornee, emoji)
 	end)
 
 	sound:Play()
+	return sound
+end
+
+local function fadeOutEmojiSound(sound)
+	if not sound or not sound.Parent or not sound.IsPlaying then
+		return
+	end
+	local tween = TweenService:Create(sound, TweenInfo.new(EMOJI_SOUND.FADE_OUT or 0.3), { Volume = 0 })
+	tween.Completed:Once(function()
+		if sound.Parent then
+			sound:Destroy()
+		end
+	end)
+	tween:Play()
 end
 
 local function showOverheadEmoji(sender, emoji)
@@ -582,7 +596,7 @@ local function showOverheadEmoji(sender, emoji)
 	billboard.MaxDistance = 85
 	billboard.Parent = adornee
 
-	playEmojiSound(adornee, emoji)
+	local emojiSound = playEmojiSound(adornee, emoji)
 
 	local container = Instance.new("Frame")
 	container.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -635,6 +649,7 @@ local function showOverheadEmoji(sender, emoji)
 		if conn then
 			conn:Disconnect()
 		end
+		fadeOutEmojiSound(emojiSound)
 		if not billboard.Parent then
 			return
 		end

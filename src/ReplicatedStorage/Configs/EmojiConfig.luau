@@ -26,6 +26,9 @@ EmojiConfig.SOUND = {
 	VOLUME = 1,
 	ROLLOFF_MIN_DISTANCE = 12,
 	ROLLOFF_MAX_DISTANCE = 85,
+	-- Suara yang lebih panjang dari DISPLAY_DURATION (mis. laugh) di-fade
+	-- out selama sekian detik begitu gelembungnya mulai mengecil.
+	FADE_OUT = 0.3,
 }
 
 EmojiConfig.EMOJIS = {
@@ -75,6 +78,7 @@ EmojiConfig.EMOJIS = {
 		bottomColor = Color3.fromRGB(40, 165, 55),
 		rimColor = Color3.fromRGB(20, 75, 28),
 		image = "rbxassetid://78989481012686",
+		sound = "rbxassetid://122491176279956", -- laugh_loop.mp3 (~2.8 dtk, di-fade saat gelembung hilang)
 	},
 	{
 		id = "pfft",
@@ -84,6 +88,7 @@ EmojiConfig.EMOJIS = {
 		bottomColor = Color3.fromRGB(185, 40, 50),
 		rimColor = Color3.fromRGB(90, 20, 28),
 		image = "rbxassetid://140380484045651",
+		sound = "rbxassetid://102625172858180", -- hmph.mp3
 	},
 }
 
