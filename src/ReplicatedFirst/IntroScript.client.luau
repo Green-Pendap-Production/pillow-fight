@@ -1,13 +1,20 @@
 -- @ScriptType: LocalScript
 --[[
-Nama File   : IntroLoadingScreen.lua
+Nama File   : IntroScript.client.luau
 Layer       : Client / UI
-Deskripsi   : Menangani tampilan layar pemuatan (intro loading screen),
-              termasuk transisi elemen GUI dan pemuatan awal (preload)
-              seluruh aset game serta animasi combat.
+Deskripsi   : Splash logo GreenPendap, lalu loading screen key art Pillow
+              Fight dengan loading bar, sambil preload aset game + animasi.
+              GUI dibangun lewat kode (tidak lagi pakai IntroGui di Studio).
 Penulis     : GREEN PENDAP / Yusuf Ahayy
 Tanggal     : 17 Agustus 2026
-Versi       : 1.1 (Fix ZIndex loadingText ketutup loadingImage)
+Versi       : 2.0 (Key art HD 1920x1080 + splash GreenPendap)
+
+Catatan HD:
+  Roblox mengecilkan setiap gambar upload ke maks 1024px. Key art
+  1920x1080 dipotong jadi 4 tile 960x540 supaya tetap tajam penuh, dan
+  baru ditampilkan setelah keempat tile selesai dimuat (tidak pernah
+  muncul versi buram/kosong). CanvasGroup sengaja tidak dipakai karena
+  me-render ke tekstur beresolusi lebih rendah.
 ]]
 
 local ReplicatedFirst = game:GetService("ReplicatedFirst")
@@ -18,83 +25,275 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 ReplicatedFirst:RemoveDefaultLoadingScreen()
 
+-- ============================================================
+-- KONFIGURASI
+-- ============================================================
+local LOGO_IMAGE = "rbxassetid://125251094052892" -- GreenPendap (logo + teks), 604x604
+
+-- Key art 1920x1080, tile 960x540: { baris, kolom, id }
+local ART_TILES = {
+	{ 0, 0, "rbxassetid://105992130116033" },
+	{ 0, 1, "rbxassetid://120617608845507" },
+	{ 1, 0, "rbxassetid://85240095829119" },
+	{ 1, 1, "rbxassetid://128485383902092" },
+}
+local ART_W, ART_H = 1920, 1080
+
+-- Loading bar di strip gelap di bawah teks "GreenPendap Production..."
+-- (teks itu berakhir di y=1049 pada key art), jadi tidak menutupinya.
+local BAR_Y, BAR_H, BAR_W = 1060, 10, 640
+
+local SPLASH_BG = Color3.fromRGB(239, 235, 226) -- sama dengan latar logo
+local BAR_TRACK = Color3.fromRGB(28, 20, 12)
+local BAR_FILL_A = Color3.fromRGB(255, 226, 150)
+local BAR_FILL_B = Color3.fromRGB(232, 160, 72)
+local TEXT_COLOR = Color3.fromRGB(255, 248, 235)
+local TEXT_STROKE = Color3.fromRGB(40, 26, 14)
+local FONT = Font.new("rbxasset://fonts/families/LuckiestGuy.json")
+
+local LOGO_HOLD = 1.8
+local ART_WAIT_TIMEOUT = 20 -- detik; kalau lewat, tetap lanjut daripada macet
+
+-- ============================================================
+-- BANGUN GUI
+-- ============================================================
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
-local introGui = ReplicatedFirst:WaitForChild("IntroGui"):Clone()
-introGui.Parent = playerGui
 
-local bg = introGui:WaitForChild("Background")
+local gui = Instance.new("ScreenGui")
+gui.Name = "LoadingScreen"
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 1000
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-local gameName = bg:WaitForChild("GameName") :: ImageLabel
-local studioName = bg:WaitForChild("StudioName") :: ImageLabel
-local loadingImage = bg:WaitForChild("LoadingImage") :: ImageLabel
-local loadingText = bg:WaitForChild("LoadingText") :: TextLabel
+local root = Instance.new("Frame")
+root.Name = "Root"
+root.Size = UDim2.fromScale(1, 1)
+root.BackgroundColor3 = SPLASH_BG
+root.BorderSizePixel = 0
+root.Parent = gui
 
--- FIX: loadingText ketutup loadingImage karena ZIndex-nya sama/lebih kecil.
--- Paksa loadingText selalu di atas loadingImage, apapun urutan Z aslinya
--- di Studio (jadi aman meskipun loadingImage.ZIndex diubah manual nanti).
-loadingText.ZIndex = loadingImage.ZIndex + 1
+-- Splash logo GreenPendap
+local logo = Instance.new("ImageLabel")
+logo.Name = "StudioLogo"
+logo.AnchorPoint = Vector2.new(0.5, 0.5)
+logo.Position = UDim2.fromScale(0.5, 0.5)
+logo.Size = UDim2.fromScale(0.5, 0.5)
+logo.BackgroundTransparency = 1
+logo.Image = LOGO_IMAGE
+logo.ImageTransparency = 1
+logo.ZIndex = 2
+logo.Parent = root
+local logoAspect = Instance.new("UIAspectRatioConstraint")
+logoAspect.AspectRatio = 1
+logoAspect.Parent = logo
 
-gameName.ImageTransparency = 1
-studioName.ImageTransparency = 1
-loadingImage.ImageTransparency = 1
-loadingText.TextTransparency = 1
+-- Key art: selalu menutupi layar (cover). Dijangkar ke bawah, jadi kalau
+-- layar lebih lebar dari 16:9 yang terpotong langit di atas, bukan teks
+-- copyright di bawah.
+local art = Instance.new("Frame")
+art.Name = "Art"
+art.AnchorPoint = Vector2.new(0.5, 1)
+art.Position = UDim2.fromScale(0.5, 1)
+art.Size = UDim2.fromOffset(ART_W, ART_H)
+art.BackgroundTransparency = 1
+art.ZIndex = 1
+art.Parent = root
 
-gameName.Visible = false
-studioName.Visible = false
-loadingImage.Visible = false
-loadingText.Visible = false
+local tiles: { ImageLabel } = {}
+for _, t in ART_TILES do
+	local tile = Instance.new("ImageLabel")
+	tile.Name = string.format("Tile_%d_%d", t[1], t[2])
+	tile.Position = UDim2.fromScale(t[2] * 0.5, t[1] * 0.5)
+	tile.Size = UDim2.fromScale(0.5, 0.5)
+	tile.BackgroundTransparency = 1
+	tile.BorderSizePixel = 0
+	tile.Image = t[3]
+	-- 0.99, bukan 1: gambar transparan penuh tidak di-render, jadi
+	-- teksturnya tidak pernah dimuat ke GPU (IsLoaded tetap false).
+	-- Di 0.99 tidak kelihatan, tapi sudah termuat penuh saat fade-in.
+	tile.ImageTransparency = 0.99
+	tile.ScaleType = Enum.ScaleType.Stretch
+	tile.Parent = art
+	table.insert(tiles, tile)
+end
 
-local introAssets = { gameName, studioName, loadingImage }
-ContentProvider:PreloadAsync(introAssets)
+-- Loading bar (koordinat key art, jadi selalu pas di bawah teks)
+local barTrack = Instance.new("Frame")
+barTrack.Name = "LoadingBar"
+barTrack.AnchorPoint = Vector2.new(0.5, 0)
+barTrack.Position = UDim2.fromScale(0.5, BAR_Y / ART_H)
+barTrack.Size = UDim2.fromScale(BAR_W / ART_W, BAR_H / ART_H)
+barTrack.BackgroundColor3 = BAR_TRACK
+barTrack.BackgroundTransparency = 1
+barTrack.BorderSizePixel = 0
+barTrack.ZIndex = 3
+barTrack.Parent = art
+Instance.new("UICorner", barTrack).CornerRadius = UDim.new(1, 0)
+local barStroke = Instance.new("UIStroke")
+barStroke.Color = BAR_FILL_A
+barStroke.Thickness = 1
+barStroke.Transparency = 1
+barStroke.Parent = barTrack
 
-local tweenInfo = TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local barFill = Instance.new("Frame")
+barFill.Name = "Fill"
+barFill.Size = UDim2.fromScale(0, 1)
+barFill.BackgroundColor3 = Color3.new(1, 1, 1)
+barFill.BackgroundTransparency = 1
+barFill.BorderSizePixel = 0
+barFill.ZIndex = 4
+barFill.Parent = barTrack
+Instance.new("UICorner", barFill).CornerRadius = UDim.new(1, 0)
+local fillGradient = Instance.new("UIGradient")
+fillGradient.Color = ColorSequence.new(BAR_FILL_A, BAR_FILL_B)
+fillGradient.Parent = barFill
 
-gameName.Visible = true
-studioName.Visible = true
+-- Teks status di pojok kanan bawah layar (area gelap, jauh dari teks copyright)
+local status = Instance.new("TextLabel")
+status.Name = "Status"
+status.AnchorPoint = Vector2.new(1, 1)
+status.Position = UDim2.new(1, -28, 1, -18)
+status.Size = UDim2.fromScale(0.26, 0.045)
+status.BackgroundTransparency = 1
+status.FontFace = FONT
+status.Text = "Loading..."
+status.TextScaled = true
+status.TextXAlignment = Enum.TextXAlignment.Right
+status.TextColor3 = TEXT_COLOR
+status.TextTransparency = 1
+status.ZIndex = 5
+status.Parent = root
+local statusStroke = Instance.new("UIStroke")
+statusStroke.Color = TEXT_STROKE
+statusStroke.Thickness = 2
+statusStroke.Transparency = 1
+statusStroke.Parent = status
 
-local fadeInGame = TweenService:Create(gameName, tweenInfo, { ImageTransparency = 0 })
-local fadeInStudio = TweenService:Create(studioName, tweenInfo, { ImageTransparency = 0 })
+-- Ukuran "cover", dibulatkan genap supaya batas antar tile jatuh di
+-- piksel bulat (tidak ada garis sambungan).
+local function layoutArt()
+	local screen = root.AbsoluteSize
+	if screen.X <= 0 or screen.Y <= 0 then
+		return
+	end
+	local scale = math.max(screen.X / ART_W, screen.Y / ART_H)
+	local w = math.ceil(ART_W * scale / 2) * 2
+	local h = math.ceil(ART_H * scale / 2) * 2
+	art.Size = UDim2.fromOffset(w, h)
+end
+root:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutArt)
 
-fadeInGame:Play()
-fadeInStudio:Play()
-fadeInStudio.Completed:Wait()
+gui.Parent = playerGui
+layoutArt()
 
-task.wait(2)
+-- ============================================================
+-- HELPER
+-- ============================================================
+local function tween(inst: Instance, time: number, props: { [string]: any }, style: Enum.EasingStyle?)
+	local tw = TweenService:Create(inst, TweenInfo.new(time, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props)
+	tw:Play()
+	return tw
+end
 
-local fadeOutGame = TweenService:Create(gameName, tweenInfo, { ImageTransparency = 1 })
-local fadeOutStudio = TweenService:Create(studioName, tweenInfo, { ImageTransparency = 1 })
+local function safePreload(list: { any }, callback: ((string, Enum.AssetFetchStatus) -> ())?)
+	local ok, err = pcall(function()
+		ContentProvider:PreloadAsync(list, callback)
+	end)
+	if not ok then
+		warn("[IntroScript] PreloadAsync gagal:", err)
+	end
+end
 
-fadeOutGame:Play()
-fadeOutStudio:Play()
-fadeOutStudio.Completed:Wait()
+local function allLoaded(labels: { ImageLabel }): boolean
+	for _, label in labels do
+		if not label.IsLoaded then
+			return false
+		end
+	end
+	return true
+end
 
-gameName.Visible = false
-studioName.Visible = false
+-- ============================================================
+-- 1. PRELOAD KEY ART DI BELAKANG LAYAR (selama splash logo jalan)
+-- ============================================================
+local artReady = false
+task.spawn(function()
+	local failed = false
+	safePreload(tiles, function(contentId, fetchStatus)
+		if fetchStatus == Enum.AssetFetchStatus.Failure then
+			failed = true
+			warn("[IntroScript] Gagal memuat tile key art:", contentId)
+		end
+	end)
+	local t0 = os.clock()
+	while not failed and not allLoaded(tiles) and os.clock() - t0 < ART_WAIT_TIMEOUT do
+		task.wait()
+	end
+	artReady = true
+end)
 
-loadingImage.Visible = true
-loadingText.Visible = true
+-- ============================================================
+-- 2. SPLASH LOGO GREENPENDAP
+-- ============================================================
+safePreload({ logo, status })
+tween(logo, 0.8, { ImageTransparency = 0 }).Completed:Wait()
+task.wait(LOGO_HOLD)
+tween(logo, 0.6, { ImageTransparency = 1 }).Completed:Wait()
+logo.Visible = false
 
-local fadeInLoadingImg = TweenService:Create(loadingImage, tweenInfo, { ImageTransparency = 0 })
-local fadeInLoadingTxt = TweenService:Create(loadingText, tweenInfo, { TextTransparency = 0 })
+-- Tunggu key art benar-benar termuat (HD) sebelum ditampilkan
+if not artReady then
+	status.TextColor3 = Color3.fromRGB(86, 89, 64)
+	statusStroke.Transparency = 1
+	tween(status, 0.3, { TextTransparency = 0 })
+	local t0 = os.clock()
+	while not artReady and os.clock() - t0 < ART_WAIT_TIMEOUT do
+		task.wait()
+	end
+	status.TextTransparency = 1
+	status.TextColor3 = TEXT_COLOR
+end
 
-fadeInLoadingImg:Play()
-fadeInLoadingTxt:Play()
-fadeInLoadingTxt.Completed:Wait()
+-- ============================================================
+-- 3. TAMPILKAN LOADING SCREEN
+-- ============================================================
+for _, tile in tiles do
+	tween(tile, 0.8, { ImageTransparency = 0 }, Enum.EasingStyle.Sine)
+end
+tween(barTrack, 0.8, { BackgroundTransparency = 0.25 })
+tween(barStroke, 0.8, { Transparency = 0.55 })
+tween(barFill, 0.8, { BackgroundTransparency = 0 })
+tween(status, 0.8, { TextTransparency = 0 })
+tween(statusStroke, 0.8, { Transparency = 0 }).Completed:Wait()
+
+local function setProgress(alpha: number, text: string)
+	tween(barFill, 0.2, { Size = UDim2.fromScale(math.clamp(alpha, 0, 1), 1) })
+	status.Text = text
+end
 
 if not game:IsLoaded() then
-	loadingText.Text = "Connecting..."
+	setProgress(0, "Connecting...")
 	game.Loaded:Wait()
 end
 
+-- ============================================================
+-- 4. KUMPULKAN & PRELOAD ASET GAME
+-- ============================================================
 local gameAssets = workspace:GetDescendants()
 for _, item in ipairs(playerGui:GetDescendants()) do
-	table.insert(gameAssets, item)
+	if not item:IsDescendantOf(gui) then
+		table.insert(gameAssets, item)
+	end
 end
 
 local AnimationConfig = require(ReplicatedStorage:WaitForChild("Configs"):WaitForChild("AnimationConfig"))
 
 local function collectAnimationIds(configTable, into)
+	if type(configTable) ~= "table" then
+		return
+	end
 	for _, animData in pairs(configTable) do
 		if type(animData) == "table" then
 			for _, animId in ipairs(animData) do
@@ -146,32 +345,31 @@ end
 
 local totalAssets = #gameAssets
 local loadedAssets = 0
+setProgress(0, "Loading 0%")
 
 if totalAssets > 0 then
-	ContentProvider:PreloadAsync(gameAssets, function(contentId, status)
+	safePreload(gameAssets, function()
 		loadedAssets += 1
-		local percent = math.clamp(math.floor((loadedAssets / totalAssets) * 100), 0, 100)
-		loadingText.Text = "Loading Assets: " .. percent .. "%"
+		local alpha = loadedAssets / totalAssets
+		setProgress(alpha, "Loading " .. math.clamp(math.floor(alpha * 100), 0, 100) .. "%")
 	end)
 end
 
-loadingText.Text = "Loading Assets: 100%"
+setProgress(1, "Ready!")
+task.wait(0.8)
 
-loadingText.Text = "Done!"
-task.wait(1)
-
-local fadeInfo = TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
-
-if bg:IsA("CanvasGroup") then
-	local fadeBg = TweenService:Create(bg, fadeInfo, { GroupTransparency = 1 })
-	fadeBg:Play()
-	fadeBg.Completed:Wait()
-else
-	local fadeImg = TweenService:Create(loadingImage, fadeInfo, { ImageTransparency = 1 })
-	local fadeTxt = TweenService:Create(loadingText, fadeInfo, { TextTransparency = 1 })
-	fadeImg:Play()
-	fadeTxt:Play()
-	fadeImg.Completed:Wait()
+-- ============================================================
+-- 5. FADE OUT
+-- ============================================================
+local FADE = 1.0
+for _, tile in tiles do
+	tween(tile, FADE, { ImageTransparency = 1 }, Enum.EasingStyle.Sine)
 end
+tween(barTrack, FADE, { BackgroundTransparency = 1 })
+tween(barStroke, FADE, { Transparency = 1 })
+tween(barFill, FADE, { BackgroundTransparency = 1 })
+tween(status, FADE, { TextTransparency = 1 })
+tween(statusStroke, FADE, { Transparency = 1 })
+tween(root, FADE, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine).Completed:Wait()
 
-introGui:Destroy()
+gui:Destroy()

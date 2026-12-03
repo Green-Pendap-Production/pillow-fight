@@ -149,8 +149,28 @@ end
 -- ================================================================
 -- 4. EVENT LISTENERS
 -- ================================================================
+-- "ROUND N", "3/2/1", dan "FIGHT!" dianimasikan sinematik oleh
+-- MatchIntroClient (StarterPlayerScripts > UI). Jangan ditampilkan dobel.
+local function isMatchIntroMessage(message)
+	return message == "FIGHT!" or message:match("^ROUND %d+$") ~= nil or message:match("^%d$") ~= nil
+end
+
 ArenaAnnouncementEvent.OnClientEvent:Connect(function(message, duration)
+	if type(message) ~= "string" then
+		return
+	end
 	duration = duration or 2
+
+	if isMatchIntroMessage(message) then
+		-- Kalau intro datang pas pesan umum lama masih tampil, sembunyikan.
+		if activeTween then
+			activeTween:Cancel()
+		end
+		textLabel.Text = ""
+		textLabel.TextTransparency = 1
+		textLabel.TextStrokeTransparency = 1
+		return
+	end
 
 	if activeTween then
 		activeTween:Cancel()

@@ -79,6 +79,14 @@ local function canAct()
 	-- sepanjang SELURUH match, sedangkan isPlaying menjadi true saat FIGHT
 	-- dan tetap true antar ronde. Kalau isLocked ikut dicek di sini,
 	-- player tidak akan pernah bisa light/heavy/dodge selama match.
+	--
+	-- Selama sinematik (cutscene pembuka / finisher KO, atribut lokal
+	-- "CinematicCamera") semua aksi dikunci -- kalau tidak, klik pemenang
+	-- di tengah finisher bisa memotong ayunan finisher-nya sendiri.
+	if LocalPlayer:GetAttribute("CinematicCamera") == true then
+		return false
+	end
+
 	if isPlaying then
 		return isAlive and not isFFYLActive and not isStunned
 	end

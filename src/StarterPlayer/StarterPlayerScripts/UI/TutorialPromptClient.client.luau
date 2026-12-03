@@ -638,7 +638,10 @@ local function setMovementLocked(locked: boolean)
 	if hum then
 		if locked then
 			if savedWalkSpeed == nil then
-				savedWalkSpeed = hum.WalkSpeed
+				-- Emote jalan-pelan (LobbyEmoteClient) lagi aktif -> simpan
+				-- WalkSpeed asli, bukan kecepatan emote, supaya gak nyangkut
+				-- pelan setelah dialog ditutup.
+				savedWalkSpeed = player:GetAttribute("EmoteBaseWalkSpeed") or hum.WalkSpeed
 				savedJumpPower = hum.JumpPower
 				savedUseJumpPower = hum.UseJumpPower
 				savedAutoRotate = hum.AutoRotate

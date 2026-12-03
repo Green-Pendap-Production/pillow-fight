@@ -17,6 +17,21 @@ EmojiConfig.FAN_SPREAD_DEG = 156 -- total sudut kipas menghadap ke kiri (derajat
 EmojiConfig.CANCEL_RADIUS = 30 -- jarak dari pusat untuk batal/cancel
 EmojiConfig.TAB_DEADZONE = 18 -- jarak gerak mouse minimal saat hold Tab
 
+-- Skala tombol + kipas ikut tinggi layar, biar kipas (radius 172) muat di HP
+-- landscape. Skala 1 di layar setinggi UI_REFERENCE_HEIGHT ke atas.
+EmojiConfig.UI_REFERENCE_HEIGHT = 620
+-- 0.7: tombol 62px -> ~43px dan kipas (radius ~120) pas muat di layar HP
+-- setinggi 338px. Lebih besar dari ini slot paling atas kepotong.
+EmojiConfig.UI_MIN_SCALE = 0.7
+
+-- Posisi tombol di HP/tablet (touch tanpa mouse): naik ke atas kluster
+-- tombol battle mobile (Light/Heavy/Dodge) biar gak numpuk sama Heavy.
+-- Nilai = posisi tengah tombol, fraksi tinggi area UI (di bawah topbar).
+EmojiConfig.TOUCH_ANCHOR_Y = 0.33
+EmojiConfig.TOUCH_EDGE_MARGIN = 12
+EmojiConfig.DESKTOP_ANCHOR_Y = 0.5
+EmojiConfig.DESKTOP_EDGE_MARGIN = 20
+
 -- Suara emoji (field `sound` per emoji di bawah, opsional -- emoji tanpa
 -- `sound` tetap tampil, cuma tanpa bunyi). Diputar 3D dari kepala pengirim,
 -- jadi pemain lain di dekatnya ikut dengar. Jarak rolloff disamakan dengan

@@ -172,7 +172,21 @@ local function warmUpTracks(trackTable)
 	end
 end
 
+-- Ayunan finisher sinematik KO (opsional; kosong = pakai track "heavy").
+local function loadFinisherTrack()
+	if not AnimationConfig.FINISHER_ANIMATION or AnimationConfig.FINISHER_ANIMATION == "" then
+		return
+	end
+	local finisherAnim = Instance.new("Animation")
+	finisherAnim.AnimationId = AnimationConfig.FINISHER_ANIMATION
+	local finisherTrack = animator:LoadAnimation(finisherAnim)
+	finisherTrack.Priority = Enum.AnimationPriority.Action
+	finisherTrack.Looped = false
+	tracks["finisher"] = finisherTrack
+end
+
 -- Load Animasi Awal
+loadFinisherTrack()
 loadAnimationSet(AnimationConfig.COMBAT_ANIMATIONS, Enum.AnimationPriority.Action)
 loadAnimationSet(AnimationConfig.HURT_ANIMATIONS, Enum.AnimationPriority.Action2)
 loadAnimationSet(AnimationConfig.FFYL_ANIMATIONS, Enum.AnimationPriority.Action4)
@@ -236,6 +250,11 @@ local function stopConflictingAnimations(actionType)
 		end
 		stopAllTracksOf("lightHurt", fadeOut)
 		stopAllTracksOf("heavyHurt", fadeOut)
+		-- startFFYL (Action4) lebih tinggi dari fall -- kalau gak di-stop,
+		-- dia "menang" dan jatuhnya gak kelihatan (sama seperti fix di
+		-- BotAnimationService).
+		stopAllTracksOf("stun", fadeOut)
+		stopAllTracksOf("startFFYL", fadeOut)
 	end
 
 	if actionType == "rise" or actionType == "start" or actionType == "endFFYL" then
@@ -347,6 +366,7 @@ local function playAnimation(actionType, variantIndex)
 		currentActionTrack = track
 		pendingPredictedTrack[actionType] = track
 	end
+	return track
 end
 
 -- Hentikan animasi
@@ -417,6 +437,16 @@ attackResultEvent.OnClientEvent:Connect(function(actionType, success, extraData)
 	if actionType == "defeat" then
 		isInFFYL = false
 		playAnimation("defeat")
+		return
+	end
+
+	-- Ayunan finisher sinematik KO (ditembak server ke pemenang). Pakai
+	-- animasi finisher khusus kalau ada, kalau tidak heavy biasa.
+	if actionType == "finisher" then
+		if success then
+			currentActionTrack = nil
+			playAnimation(tracks["finisher"] and "finisher" or "heavy")
+		end
 		return
 	end
 
@@ -509,6 +539,7 @@ player.CharacterAdded:Connect(function(newCharacter)
 	isStunned = false
 
 	preloadAllAnimations()
+	loadFinisherTrack()
 	loadAnimationSet(AnimationConfig.COMBAT_ANIMATIONS, Enum.AnimationPriority.Action)
 	loadAnimationSet(AnimationConfig.HURT_ANIMATIONS, Enum.AnimationPriority.Action2)
 	loadAnimationSet(AnimationConfig.FFYL_ANIMATIONS, Enum.AnimationPriority.Action4)

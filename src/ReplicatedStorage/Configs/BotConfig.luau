@@ -38,6 +38,44 @@ BotConfig.NAMES = {
 	"Pillow AI",
 	"AI Ganteng",
 	"AL Trainer",
+    "ALTAIR BOT",
+}
+
+-- ================================================================
+-- SKIN BOT = AVATAR MEMBER GRUP
+-- ================================================================
+-- Bot lawan (bukan bot tutorial "noob") pakai avatar asli salah satu
+-- member di bawah ini, dipilih acak tiap bot spawn. Nama bot ikut jadi
+-- DisplayName member itu (kecuali diisi `name` manual).
+--
+-- Cukup isi `username` (nama @ di profil Roblox). UserId & DisplayName
+-- dicari otomatis sekali waktu server start (BotSkinService.preload),
+-- avatar-nya di-build sekali lalu di-clone tiap bot -- jadi gak ada
+-- request web di tengah match.
+--
+-- Aturan pilih:
+--   - Member yang LAGI ONLINE di server yang sama gak dipakai (biar gak
+--     ada "kembaran" yang lawan dirinya sendiri / temannya bingung).
+--   - Kalau ada beberapa bot aktif barengan, diusahakan skinnya beda.
+--   - Kalau semua gagal dimuat / gak ada yang boleh dipakai, fallback ke
+--     rig template lama (ServerStorage.BotAssets.AIBotHebat) + BotConfig.NAMES.
+BotConfig.MEMBER_SKINS_ENABLED = true
+
+BotConfig.MEMBER_SKINS = {
+	{ username = "Fishh0p" },
+	{ username = "cyberone1005" },
+	{ username = "ghastziyah16" },
+	{ username = "Ciel0Rimuru" },
+	{ username = "MoxieNC" },
+	{ username = "Itzyxl1" },
+	{ username = "epikl" },
+	{ username = "rifqi398" },
+	{ username = "puio005" },
+	{ username = "lucinerazer" },
+	{ username = "Hakaishaa_28" },
+	{ username = "LaboredRafi86" },
+	-- Contoh override: { username = "MoxieNC", name = "Kadal BOT" },
+	-- Atau langsung pakai UserId: { userId = 123456789 },
 }
 
 -- ================================================================

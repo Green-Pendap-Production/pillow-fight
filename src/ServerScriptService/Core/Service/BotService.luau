@@ -38,6 +38,7 @@ local Workspace = game:GetService("Workspace")
 local BotConfig = require(ReplicatedStorage.Configs.BotConfig)
 local PlayerStateRepository = require(ServerScriptService.Core.Repository.PlayerStateRepository)
 local BotAnimationService = require(ServerScriptService.Core.Service.BotAnimationService)
+local BotSkinService = require(ServerScriptService.Core.Service.BotSkinService)
 
 -- Registry bot yang lagi aktif (dipakai isBotPlayer buat validasi cepat,
 -- dan buat cleanup darurat kalau server mau shutdown selagi ada bot main).
@@ -302,10 +303,13 @@ end
 -- taruh sementara jauh di bawah map -- ArenaService.teleportPlayersToSpawn
 -- (dan MatchmakingService.lockPlayerMovement selagi masih di antrean) yang
 -- bakal PivotTo dia ke titik yang benar begitu dibutuhkan.
-local function buildCharacter(botName, userId, opts)
+local function buildCharacter(botName, userId, opts, skinCharacter)
 	local useNoob = type(opts) == "table" and opts.style == "noob"
-	local template = getRigTemplate()
-	local character = template and template:Clone() or buildFallbackCharacter()
+	local character = skinCharacter
+	if not character then
+		local template = getRigTemplate()
+		character = template and template:Clone() or buildFallbackCharacter()
+	end
 
 	if not character.PrimaryPart then
 		character.PrimaryPart = character:FindFirstChild("HumanoidRootPart")
@@ -318,6 +322,8 @@ local function buildCharacter(botName, userId, opts)
 
 	if useNoob then
 		applyNoobAppearance(character, opts.displayName or botName)
+	elseif humanoid then
+		humanoid.DisplayName = botName
 	end
 
 	character.Name = botName .. "_" .. tostring(userId)
@@ -332,14 +338,34 @@ end
 
 -- Buat satu bot baru & langsung daftarin state-nya ke PlayerStateRepository
 -- (bypass PlayerDataService/DataStore -- bot gak punya data permanen).
+--
+-- Bot biasa (tanpa opts.name / opts.style) pakai avatar member grup dari
+-- BotSkinService (lihat BotConfig.MEMBER_SKINS) -- nama bot = DisplayName
+-- member itu. Bot dengan nama/gaya custom (mis. coach tutorial "noob")
+-- tetap pakai rig template.
 function BotService.create(opts)
 	local customName = type(opts) == "table" and opts.name
+	local hasCustomLook = (type(customName) == "string" and customName ~= "")
+		or (type(opts) == "table" and opts.style ~= nil)
+
+	local skin
+	if not hasCustomLook then
+		local busy = {}
+		for bot in pairs(activeBots) do
+			if bot.AvatarUserId then
+				busy[bot.AvatarUserId] = true
+			end
+		end
+		skin = BotSkinService.take(busy)
+	end
+
 	local botName = if type(customName) == "string" and customName ~= ""
 		then customName
+		elseif skin then skin.name
 		else BotConfig.NAMES[math.random(1, #BotConfig.NAMES)]
 	local userId = generateBotUserId()
 
-	local character = buildCharacter(botName, userId, opts)
+	local character = buildCharacter(botName, userId, opts, skin and skin.character)
 
 	-- Wadah tool pengganti Backpack asli (Player.Backpack cuma ada di
 	-- Instance Player beneran) -- lihat catatan equipPillow di ArenaService.
@@ -353,6 +379,10 @@ function BotService.create(opts)
 		IsBot = true,
 		Character = character,
 		Backpack = backpack,
+		-- UserId asli member yang skinnya dipakai (nil kalau rig template).
+		-- UserId bot sendiri tetap NEGATIF (lihat BotConfig.USERID_BASE);
+		-- field ini cuma buat UI yang mau nampilin foto avatar bot.
+		AvatarUserId = skin and skin.userId or nil,
 	}
 
 	PlayerStateRepository.init(botPlayer)
@@ -364,7 +394,14 @@ function BotService.create(opts)
 	-- walau swing/hit di HitboxService jalan normal.
 	BotAnimationService.attach(botPlayer)
 
-	print("[BotService] Bot dibuat: " .. botName .. " (UserId " .. userId .. ")")
+	print(
+		"[BotService] Bot dibuat: "
+			.. botName
+			.. " (UserId "
+			.. userId
+			.. (skin and (", skin member " .. skin.userId) or ", rig template")
+			.. ")"
+	)
 
 	return botPlayer
 end

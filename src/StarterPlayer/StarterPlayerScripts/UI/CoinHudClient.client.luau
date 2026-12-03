@@ -23,7 +23,6 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local player = Players.LocalPlayer
@@ -43,14 +42,13 @@ local COINS_ATTRIBUTE = "Coins"
 -- support, jadinya cuma kotak kosong.
 local COIN_ICON_IMAGE = ""
 
--- Posisi panel (pojok kanan atas, di bawah safe-area topbar)
-local PANEL_ANCHOR = Vector2.new(1, 0)
-local PANEL_POSITION = UDim2.new(1, -16, 0, 12)
-local PANEL_SIZE = Vector2.new(150, 40)
+-- Posisi & skala panel (pojok kanan atas, di bawah safe-area topbar) diatur
+-- HudLayout, supaya tombol EMOTE/DAILY bisa ditaruh pas di bawahnya.
+local HudLayout = require(ReplicatedStorage:WaitForChild("Configs"):WaitForChild("HudLayout"))
 
-local REFERENCE_WIDTH = 1280
-local MIN_UI_SCALE = 0.85
-local MAX_UI_SCALE = 1.35
+local PANEL_ANCHOR = Vector2.new(1, 0)
+local PANEL_POSITION = UDim2.new(1, -HudLayout.EDGE_MARGIN, 0, HudLayout.COIN_TOP)
+local PANEL_SIZE = HudLayout.COIN_SIZE
 
 local COLOR_GOLD = Color3.fromRGB(255, 205, 60)
 local COLOR_TEXT = Color3.fromRGB(255, 255, 255)
@@ -67,7 +65,9 @@ local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "CoinHudGui"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = false
-screenGui.DisplayOrder = 5
+-- Di atas tombol EMOTE/DAILY (DisplayOrder 5): popup "+X" muncul di bawah
+-- panel, jadi di HP bisa nimpa baris tombol itu sebentar.
+screenGui.DisplayOrder = 6
 screenGui.Parent = playerGui
 
 local panel = Instance.new("Frame")
@@ -187,17 +187,7 @@ toastDetail.Parent = toast
 -- RESPONSIVE SCALE
 -- ================================================================
 local function updateScale()
-	local camera = Workspace.CurrentCamera
-	local viewportX = camera and camera.ViewportSize.X or REFERENCE_WIDTH
-	if viewportX <= 0 then
-		return
-	end
-
-	local scaleFactor = math.clamp(viewportX / REFERENCE_WIDTH, MIN_UI_SCALE, MAX_UI_SCALE)
-	if UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
-		scaleFactor = math.clamp(scaleFactor * 1.08, MIN_UI_SCALE, MAX_UI_SCALE + 0.1)
-	end
-	uiScale.Scale = scaleFactor
+	uiScale.Scale = HudLayout.getCoinScale()
 end
 
 updateScale()

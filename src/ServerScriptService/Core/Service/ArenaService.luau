@@ -30,6 +30,8 @@ local BalanceConfig = require(ReplicatedStorage.Configs.BalanceConfig)
 local EnergyConfig = require(ReplicatedStorage.Configs.EnergyConfig)
 local KOConfig = require(ReplicatedStorage.Configs.KOConfig) -- dipakai notifyKO untuk pilih label acak
 local AnimationConfig = require(ReplicatedStorage.Configs.AnimationConfig)
+local MatchIntroConfig = require(ReplicatedStorage.Configs.MatchIntroConfig)
+local KnockoutConfig = require(ReplicatedStorage.Configs.KnockoutConfig)
 
 -- Dependencies that will be required lazily to avoid circular dependencies
 local MatchmakingService
@@ -65,7 +67,12 @@ local MatchResultEvent
 
 -- Ready-handshake ronde (lihat ArenaService.init & startRound)
 local RoundReadyEvent
-local pendingReadyAcks = {} -- pendingReadyAcks[player] = true begitu client fire ack balik
+local pendingReadyAcks = {}
+
+-- Cutscene pembuka match (ronde 1): payload roster ke MatchIntroClient.
+local MatchIntroEvent
+-- Sinematik KO akhir ronde (KnockoutClient).
+local KnockoutEvent -- pendingReadyAcks[player] = true begitu client fire ack balik
 
 local LeaderboardService = require(ServerScriptService.Core.Service.LeaderboardService)
 local RemoteSafety = require(ServerScriptService.Core.Service.RemoteSafety)
@@ -111,6 +118,9 @@ function ArenaService.init()
 	-- Ready-handshake ronde: client fire balik event yang sama begitu terima
 	-- prompt-nya, dipakai buat nunggu kedua pemain beneran siap (bukan asumsi)
 	-- sebelum countdown mulai. Lihat catatan GameplayConfig.ROUND_READY_TIMEOUT.
+	MatchIntroEvent = getOrCreateRemote(remotesFolder, "MatchIntroEvent")
+	KnockoutEvent = getOrCreateRemote(remotesFolder, "KnockoutEvent")
+
 	RoundReadyEvent = getOrCreateRemote(remotesFolder, "RoundReadyEvent")
 	RoundReadyEvent.OnServerEvent:Connect(function(player)
 		pendingReadyAcks[player] = true
@@ -695,6 +705,192 @@ local function runCountdown(arenaName, seconds)
 	announce(arenaName, "FIGHT!", 1)
 end
 
+-- Apakah match ini dibuka dengan cutscene perkenalan (ronde 1)?
+-- Tutorial dilewati -- kamera & alurnya diatur TutorialPromptClient.
+local function willPlayMatchIntro(matchInfo)
+	return MatchIntroConfig.ENABLED and MatchIntroEvent ~= nil and not matchInfo.tutorial
+end
+
+-- Cutscene pembuka match (ronde 1). Kirim roster ke client (MatchIntroClient
+-- memainkan kamera + kartu nama), tembak animasi "start" (naik ke log) KEDUA
+-- pemain bareng di awal shot pertama -- layar client masih hitam dari
+-- "prepare" lalu fade-in, jadi pemain gak pernah kelihatan sudah duduk
+-- sebelum animasi naiknya. Lalu tunggu sampai cutscene selesai. Timeline-nya
+-- di MatchIntroConfig supaya server & client sepakat.
+local function playMatchIntro(arenaName, matchInfo, attackResultEvent)
+	local roster = {}
+	for _, player in ipairs(matchInfo.players) do
+		local isBot = RemoteSafety.isBot(player)
+		table.insert(roster, {
+			name = isBot and player.Name or player.DisplayName,
+			userId = player.UserId,
+			character = player.Character,
+		})
+	end
+
+	local payload = { players = roster, winsNeeded = matchInfo.winsNeeded }
+	for _, player in ipairs(matchInfo.players) do
+		RemoteSafety.fire(MatchIntroEvent, player, "play", payload)
+	end
+
+	task.delay(MatchIntroConfig.START_ANIM_DELAY or 0, function()
+		if activeMatches[arenaName] ~= matchInfo then
+			return
+		end
+		for _, player in ipairs(matchInfo.players) do
+			if RemoteSafety.isBot(player) then
+				BotAnimationService = BotAnimationService
+					or require(ServerScriptService.Core.Service.BotAnimationService)
+				BotAnimationService.play(player, "start")
+			elseif attackResultEvent then
+				RemoteSafety.fire(attackResultEvent, player, "start", true)
+			end
+		end
+	end)
+
+	task.wait(MatchIntroConfig.getTotalDuration())
+end
+
+-- ================================================================
+-- SINEMATIK KO AKHIR RONDE (KnockoutConfig / KnockoutClient)
+-- ================================================================
+-- Tutorial dilewati -- alurnya diatur TutorialBattleService/PromptClient.
+local function willPlayKnockout(matchInfo)
+	return KnockoutConfig.ENABLED and KnockoutEvent ~= nil and not matchInfo.tutorial
+end
+
+local function pickKOLabel()
+	if KOConfig and KOConfig.LABELS and #KOConfig.LABELS > 0 then
+		return KOConfig.LABELS[math.random(1, #KOConfig.LABELS)]
+	end
+	return "K.O.!"
+end
+
+-- Ubah kecepatan semua animasi yang lagi main di karakter BOT (server yang
+-- memiliki animator-nya). Untuk pemain asli, slow-mo diatur client-nya
+-- sendiri (KnockoutClient) supaya otomatis ke-replicate ke semua orang.
+local function scaleBotTracks(botPlayer, scale)
+	local character = botPlayer and botPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+	if not animator then
+		return
+	end
+	for _, track in ipairs(animator:GetPlayingAnimationTracks()) do
+		pcall(function()
+			track:AdjustSpeed(scale)
+		end)
+	end
+end
+
+-- Pemenang mengayun finisher, yang kalah terlempar dari log tepat di momen
+-- impact. Kamera, slow-mo pemain asli, dan efeknya dimainkan KnockoutClient
+-- di tiap client dengan timeline yang sama (KnockoutConfig). Yield sampai
+-- sinematiknya selesai.
+local function playKnockout(arenaName, matchInfo, winner, loser, lossAnimType)
+	local variant = (lossAnimType == "defeat") and "FINAL" or "ROUND"
+	local v = KnockoutConfig[variant]
+	local Remotes = ReplicatedStorage:FindFirstChild("Remotes")
+	local AttackResultEvent = Remotes and Remotes:FindFirstChild("AttackResultEvent")
+	BotAnimationService = BotAnimationService or require(ServerScriptService.Core.Service.BotAnimationService)
+
+	local label = matchInfo.pendingKOLabel or pickKOLabel()
+	matchInfo.pendingKOLabel = nil
+
+	local payload = {
+		variant = variant,
+		winner = { character = winner.Character, userId = winner.UserId },
+		loser = { character = loser.Character, userId = loser.UserId },
+	}
+	for _, player in ipairs(matchInfo.players) do
+		RemoteSafety.fire(KnockoutEvent, player, payload)
+	end
+
+	local function alive()
+		return activeMatches[arenaName] == matchInfo
+	end
+
+	local winnerIsBot = RemoteSafety.isBot(winner)
+	local loserIsBot = RemoteSafety.isBot(loser)
+
+	-- Intro FINAL: waktu "membeku" juga untuk bot.
+	if (v.INTRO_TIME or 0) > 0 then
+		if winnerIsBot then
+			scaleBotTracks(winner, v.INTRO_TIME_SCALE or v.WINDUP_TIME_SCALE)
+		end
+		if loserIsBot then
+			scaleBotTracks(loser, v.INTRO_TIME_SCALE or v.WINDUP_TIME_SCALE)
+		end
+	end
+
+	-- 1) Ayunan pemenang.
+	local botSwing
+	task.delay(v.INTRO_TIME or 0, function()
+		if not alive() then
+			return
+		end
+		if winnerIsBot then
+			botSwing = BotAnimationService.play(winner, "finisher") or BotAnimationService.play(winner, "heavy")
+			if botSwing then
+				botSwing:AdjustSpeed(v.WINDUP_TIME_SCALE)
+				-- Bantingan (STRIKE -> IMPACT) lebih lambat, sama dengan
+				-- timeline client (KnockoutClient.timeScaleAt).
+				local swing = botSwing
+				task.delay(KnockoutConfig.getWindupDuration(variant), function()
+					if alive() and swing.IsPlaying then
+						pcall(function()
+							swing.TimePosition = math.min(KnockoutConfig.STRIKE_ANIM_TIME, KnockoutConfig.IMPACT_ANIM_TIME)
+							swing:AdjustSpeed(v.PRE_IMPACT_SCALE or v.WINDUP_TIME_SCALE)
+						end)
+					end
+				end)
+			end
+		elseif AttackResultEvent then
+			RemoteSafety.fire(AttackResultEvent, winner, "finisher", true)
+		end
+		if loserIsBot then
+			scaleBotTracks(loser, v.WINDUP_TIME_SCALE)
+		end
+	end)
+
+	task.wait(KnockoutConfig.getImpactTime(variant))
+	if not alive() then
+		return
+	end
+
+	-- 2) Impact: animasi kalah DEFAULT (dari awal, kecepatan normal) supaya
+	-- SFX jatuh dari log + cebur air tetap pas dengan animasinya.
+	releaseLoserForFall(loser)
+	local slowUntil = v.HITSTOP + v.SLOWMO_TIME
+	if loserIsBot then
+		BotAnimationService.play(loser, lossAnimType)
+	elseif AttackResultEvent then
+		RemoteSafety.fire(AttackResultEvent, loser, lossAnimType, true)
+	end
+
+	if botSwing then
+		pcall(function()
+			botSwing.TimePosition = KnockoutConfig.IMPACT_ANIM_TIME
+			botSwing:AdjustSpeed(v.SLOWMO_SCALE)
+		end)
+		task.delay(slowUntil, function()
+			if botSwing.IsPlaying then
+				botSwing:AdjustSpeed(1)
+			end
+		end)
+	end
+
+	-- Teks KO tampil pas impact. Flag ke-3 (cinematic) = CameraController
+	-- jangan pakai efek KO lamanya (zoom/slow-mo) -- sinematik ini yang pegang.
+	if KOEvent then
+		for _, player in ipairs(matchInfo.players) do
+			RemoteSafety.fire(KOEvent, player, label, false, true)
+		end
+	end
+
+	task.wait(KnockoutConfig.getTotalTime(variant) - KnockoutConfig.getImpactTime(variant))
+end
+
 -- Nunggu kedua pemain fire balik RoundReadyEvent (konfirmasi client udah
 -- terima teleport & siap) sebelum caller lanjut ke animasi/countdown.
 -- Ini yang nutup celah lag/ms beda-beda: tanpa ini, server langsung asumsi
@@ -1041,11 +1237,23 @@ function ArenaService.startRound(arenaName)
 		end
 	end
 
+	-- Ronde 1: cutscene perkenalan pemain sebelum "ROUND 1" + countdown.
+	-- Animasi 'start' ikut ditembak di dalamnya (pas close-up masing-masing).
+	-- Tutorial dilewati -- kamera & alurnya diatur TutorialPromptClient.
+	local introPlayed = false
+	if matchInfo.currentRound == 1 and willPlayMatchIntro(matchInfo) then
+		introPlayed = true
+		playMatchIntro(arenaName, matchInfo, AttackResultEvent)
+		if activeMatches[arenaName] ~= matchInfo then
+			return
+		end
+	end
+
 	announce(arenaName, "ROUND " .. matchInfo.currentRound, 2)
 
-	-- Ronde 1: Animasi 'start' (masuk arena) untuk semua pemain
+	-- Ronde 1 tanpa cutscene: Animasi 'start' (masuk arena) untuk semua pemain
 	-- Ronde 2+: rise sudah dikirim di atas sebelum teleport
-	if matchInfo.currentRound == 1 and AttackResultEvent then
+	if matchInfo.currentRound == 1 and AttackResultEvent and not introPlayed then
 		for _, player in ipairs(matchInfo.players) do
 			RemoteSafety.fire(AttackResultEvent, player, "start", true)
 		end
@@ -1215,6 +1423,15 @@ function ArenaService.endMatch(arenaName, winnerIndex)
 		[winnerIndex] = winnerCoins,
 		[loserIndex] = loserCoins,
 	})
+
+	-- Progress daily quest. Di-pcall: error di fitur quest gak boleh sampai
+	-- menggagalkan sisa endMatch (teleport balik ke lobby, dst).
+	local questOk, questErr = pcall(function()
+		require(ServerScriptService.Core.Service.DailyQuestService).onMatchEnded(matchInfo, winnerIndex)
+	end)
+	if not questOk then
+		warn("[ArenaService] DailyQuestService.onMatchEnded error: " .. tostring(questErr))
+	end
 
 	task.wait(2.6)
 
@@ -1490,7 +1707,11 @@ function ArenaService.endRound(arenaName, winnerIndex)
 	-- Tutorial: kalau bot yang menang ronde, ulang dari awal tanpa menghitung skor.
 	local tutorialRetry = matchInfo.tutorial and winner ~= nil and RemoteSafety.isBot(winner)
 
-	if winner then
+	-- Sinematik KO (finisher pemenang + yang kalah terlempar dari log).
+	-- Menggantikan teks "X wins the round!" dan animasi kalah langsung.
+	local useKnockout = winner ~= nil and loser ~= nil and not tutorialRetry and willPlayKnockout(matchInfo)
+
+	if winner and not useKnockout then
 		announce(arenaName, winner.Name .. " wins the round!", 3)
 	end
 
@@ -1498,8 +1719,9 @@ function ArenaService.endRound(arenaName, winnerIndex)
 	-- tepat untuk menentukan animasi kalah loser mau pakai yang mana.
 	--   - Skor winner sudah >= 2  -> ronde ini SEKALIGUS mengakhiri match -> "defeat" (FellLose)
 	--   - Skor winner belum 2     -> ini cuma kalah ronde biasa, match lanjut -> "fall" (New Fell)
-	if loser then
-		local lossAnimType = (matchInfo.scores[winnerIndex] >= winsNeeded and not tutorialRetry) and "defeat" or "fall"
+	local lossAnimType = (matchInfo.scores[winnerIndex] >= winsNeeded and not tutorialRetry) and "defeat" or "fall"
+
+	if loser and not useKnockout then
 		local Remotes = ReplicatedStorage:FindFirstChild("Remotes")
 		local AttackResultEvent = Remotes and Remotes:FindFirstChild("AttackResultEvent")
 
@@ -1519,7 +1741,11 @@ function ArenaService.endRound(arenaName, winnerIndex)
 		PlayerStateRepository.set(player, "isPlaying", false)
 	end
 
-	task.wait(3)
+	if useKnockout then
+		playKnockout(arenaName, matchInfo, winner, loser, lossAnimType)
+	else
+		task.wait(3)
+	end
 
 	-- Match bisa dibatalkan (pemain keluar) selama jeda di atas
 	if activeMatches[arenaName] ~= matchInfo then
@@ -1609,9 +1835,13 @@ end
 function ArenaService.notifyKO(loser)
 	for _, matchInfo in pairs(activeMatches) do
 		if table.find(matchInfo.players, loser) then
-			local label = "K.O.!"
-			if KOConfig and KOConfig.LABELS and #KOConfig.LABELS > 0 then
-				label = KOConfig.LABELS[math.random(1, #KOConfig.LABELS)]
+			local label = pickKOLabel()
+
+			-- Sinematik KO: teksnya ditahan dulu, ditembak endRound tepat di
+			-- momen impact finisher (lihat playKnockout).
+			if willPlayKnockout(matchInfo) then
+				matchInfo.pendingKOLabel = label
+				return
 			end
 
 			if KOEvent then
@@ -1680,6 +1910,15 @@ function ArenaService.startMatch(arenaName, players, opts)
 			RemoteSafety.fire(MatchLockEvent, player, true)
 		end
 	end
+	-- Cutscene ronde 1: gelapkan layar client SEKARANG, sebelum startRound
+	-- teleport pemain ke log. Tanpa ini pemain sempat lihat karakternya
+	-- sudah duduk duluan, baru kemudian animasi naik ke log diputar.
+	if willPlayMatchIntro(matchInfo) then
+		for _, player in ipairs(players) do
+			RemoteSafety.fire(MatchIntroEvent, player, "prepare")
+		end
+	end
+
 	-- Tutorial: pemain sengaja diam menunggu prompt, jadi jangan dipantau AFK/GB.
 	if not matchInfo.tutorial then
 		matchInfo.afkWatcherActive = true

@@ -93,6 +93,16 @@ local blinkGui = nil
 local blinkFrame = nil
 local blinkToken = 0 -- membatalkan blink lama
 
+-- Cutscene pembuka match (MatchIntroClient): selama atribut lokal ini true,
+-- controller ini lepas tangan dari kamera. Begitu selesai, kamera nge-blend
+-- dari shot terakhir cutscene ke posisi lock dengan kecepatan khusus
+-- (LOCK.SMOOTHNESS sengaja sangat pelan, gak cocok buat blend sejauh ini).
+local CINEMATIC_ATTRIBUTE = "CinematicCamera"
+local CINEMATIC_BLEND_TIME = 1.6
+local CINEMATIC_BLEND_SPEED = 3
+local cinematicActive = false
+local cinematicBlendUntil = 0
+
 -- Camera effects
 local effectClock = 0
 
@@ -953,8 +963,9 @@ triggerRiseBlink = function()
 	blinkToken = blinkToken + 1 -- batalkan blink sebelumnya
 	local myToken = blinkToken
 
-	-- Tanpa BLINK: langsung cut.
-	if not BLINK.ENABLED then
+	-- Tanpa BLINK: langsung cut. Juga selama sinematik (KnockoutClient) --
+	-- kamera lagi dipegang sinematik, kedipan hitam cuma bikin flicker.
+	if not BLINK.ENABLED or player:GetAttribute(CINEMATIC_ATTRIBUTE) == true then
 		hasFallen = false
 		fallenCFrame = nil
 
@@ -1017,6 +1028,22 @@ end
 
 local function onRenderStep(deltaTime)
 	local now = os.clock()
+
+	if player:GetAttribute(CINEMATIC_ATTRIBUTE) == true then
+		cinematicActive = true
+		return
+	elseif cinematicActive then
+		cinematicActive = false
+		cinematicBlendUntil = now + CINEMATIC_BLEND_TIME
+		-- Mulai blend dari frame terakhir cutscene, bukan snap ke lock.
+		smoothedCFrame = camera.CFrame
+		-- Trauma/kick yang numpuk selama sinematik (mis. dari event "fall")
+		-- gak pernah ke-decay karena loop ini di-skip -- buang, jangan
+		-- sampai kamera tiba-tiba goyang begitu dikembalikan.
+		trauma = 0
+		headTrauma = 0
+		resetKick()
+	end
 
 	-- Hitstop: selama hitstop, effectClock tidak maju.
 	if now < hitstopUntil then
@@ -1132,7 +1159,7 @@ local function onRenderStep(deltaTime)
 
 			if targetCFrame then
 				if smoothedCFrame and (smoothedCFrame.Position - targetCFrame.Position).Magnitude < 50 then
-					local lerpSpeed = LOCK.SMOOTHNESS or 10
+					local lerpSpeed = (now < cinematicBlendUntil) and CINEMATIC_BLEND_SPEED or (LOCK.SMOOTHNESS or 10)
 					smoothedCFrame = smoothedCFrame:Lerp(targetCFrame, math.clamp(lerpSpeed * deltaTime, 0, 1))
 				else
 					smoothedCFrame = targetCFrame
@@ -1321,6 +1348,14 @@ attackResultEvent.OnClientEvent:Connect(function(actionType, success, extraData)
 		addTrauma(SHAKE.PRESETS.stun)
 		addKick("stun")
 		beginHitstop(HITSTOP.DURATION.stun)
+	elseif
+		(actionType == "fall" or actionType == "defeat")
+		and player:GetAttribute(CINEMATIC_ATTRIBUTE) == true
+	then
+		-- Sinematik KO (KnockoutClient) yang pegang kamera. JANGAN hitstop di
+		-- sini: freeze animasinya baru dilepas loop render, dan loop itu
+		-- di-skip selama sinematik -> animasi jatuh nyangkut beku.
+		return
 	elseif actionType == "fall" then
 		-- Kalah ronde / FFYL - salah satu trigger utama FALLEN_CAM.
 		addTrauma(SHAKE.PRESETS.fall)
@@ -1375,7 +1410,12 @@ end)
 -- yang beneran kalah -- makanya wajib cek flag isLoser dari server, bukan
 -- langsung beginFallenCamera() tanpa syarat.
 if koEvent then
-	koEvent.OnClientEvent:Connect(function(label, isLoser)
+	koEvent.OnClientEvent:Connect(function(label, isLoser, isCinematic)
+		-- Sinematik KO (KnockoutClient) sudah pegang kamera & slow-mo.
+		if isCinematic then
+			return
+		end
+
 		if isLoser then
 			beginFallenCamera()
 		end

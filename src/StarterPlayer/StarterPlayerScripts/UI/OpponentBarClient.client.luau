@@ -290,7 +290,9 @@ end
 if SyncOpponentEvent and avatarImage then
 	SyncOpponentEvent.OnClientEvent:Connect(function(opponent)
 		if opponent then
-			AvatarUtil.setThumbnail(avatarImage, opponent.UserId)
+			-- Bot pakai UserId negatif (gak punya foto); kalau dia pakai skin
+			-- member grup, tampilkan foto member itu (BotService.AvatarUserId).
+			AvatarUtil.setThumbnail(avatarImage, opponent.AvatarUserId or opponent.UserId)
 		else
 			AvatarUtil.clear(avatarImage)
 		end

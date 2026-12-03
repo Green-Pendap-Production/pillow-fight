@@ -121,13 +121,20 @@ screenGui.DisplayOrder = 12
 screenGui.Enabled = false
 screenGui.Parent = playerGui
 
+local isTouchOnly = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+
 local anchor = Instance.new("Frame")
 anchor.Name = "Anchor"
 anchor.AnchorPoint = Vector2.new(1, 0.5)
-anchor.Position = UDim2.new(1, -20, 0.5, 0)
 anchor.Size = UDim2.fromOffset(TRIGGER_SIZE, TRIGGER_SIZE)
 anchor.BackgroundTransparency = 1
 anchor.Parent = screenGui
+
+-- Skala tombol + kipas (lihat applyLayout). Offset slot ikut ke-skala oleh
+-- UIScale, jadi hit-test drag juga harus dikali fanScale.
+local anchorScale = Instance.new("UIScale")
+anchorScale.Parent = anchor
+local fanScale = 1
 
 -- Shadow 3D di bawah tombol utama
 local triggerShadow = Instance.new("Frame")
@@ -170,6 +177,8 @@ tabBadge.Size = UDim2.fromOffset(42, 18)
 tabBadge.BackgroundColor3 = Color3.fromRGB(30, 34, 48)
 tabBadge.BorderSizePixel = 0
 tabBadge.ZIndex = 6
+-- Shortcut Tab cuma relevan kalau ada keyboard.
+tabBadge.Visible = UserInputService.KeyboardEnabled and not isTouchOnly
 tabBadge.Parent = anchor
 addCorner(tabBadge, 6)
 addStroke(tabBadge, Color3.fromRGB(16, 18, 28), 2, 0)
@@ -406,7 +415,8 @@ end
 
 local function updateHoverFromPointerDrag(screenPos)
 	local center = anchor.AbsolutePosition + anchor.AbsoluteSize * 0.5
-	local delta = Vector2.new(screenPos.X, screenPos.Y) - center
+	-- Hitung di ruang "belum di-skala" supaya cocok dengan targetOffset slot.
+	local delta = (Vector2.new(screenPos.X, screenPos.Y) - center) / fanScale
 	local dist = delta.Magnitude
 
 	if dist < EmojiConfig.CANCEL_RADIUS or dist > MAX_SELECT_DIST then
@@ -450,6 +460,37 @@ local function updateHoverFromTabDirection(mousePos)
 	end
 	setHoveredSlot(bestIndex)
 end
+
+-- Posisi & skala tombol emoji. Di HP tombolnya naik ke atas kluster tombol
+-- battle mobile, dan tombol + kipas mengecil supaya kipasnya muat di layar.
+local function applyLayout()
+	local camera = workspace.CurrentCamera
+	local viewportY = camera and camera.ViewportSize.Y or EmojiConfig.UI_REFERENCE_HEIGHT
+	if viewportY <= 0 then
+		return
+	end
+
+	fanScale = math.clamp(viewportY / EmojiConfig.UI_REFERENCE_HEIGHT, EmojiConfig.UI_MIN_SCALE, 1)
+	anchorScale.Scale = fanScale
+
+	if isTouchOnly then
+		anchor.Position = UDim2.new(1, -EmojiConfig.TOUCH_EDGE_MARGIN, EmojiConfig.TOUCH_ANCHOR_Y, 0)
+	else
+		anchor.Position = UDim2.new(1, -EmojiConfig.DESKTOP_EDGE_MARGIN, EmojiConfig.DESKTOP_ANCHOR_Y, 0)
+	end
+end
+
+local function bindViewport(camera)
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(applyLayout)
+	end
+	applyLayout()
+end
+
+bindViewport(workspace.CurrentCamera)
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+	bindViewport(workspace.CurrentCamera)
+end)
 
 local function refreshVisibility()
 	local resultOpen = player:GetAttribute(RESULT_SCREEN_ATTRIBUTE) == true

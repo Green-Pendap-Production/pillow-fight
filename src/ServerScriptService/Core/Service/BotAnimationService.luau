@@ -100,6 +100,11 @@ function BotAnimationService.attach(botPlayer)
 
 	tracks.idle = loadTrack(animator, AnimationConfig.MATCH_IDLE, Enum.AnimationPriority.Movement, true)
 
+	-- Ayunan finisher sinematik KO (opsional; kosong = caller pakai "heavy").
+	if AnimationConfig.FINISHER_ANIMATION and AnimationConfig.FINISHER_ANIMATION ~= "" then
+		tracks.finisher = loadTrack(animator, AnimationConfig.FINISHER_ANIMATION, Enum.AnimationPriority.Action, false)
+	end
+
 	animState[botPlayer] = {
 		tracks = tracks,
 		lightIndex = 1,
@@ -201,6 +206,7 @@ end
 local TRANSIENT_ACTIONS = {
 	light = true,
 	heavy = true,
+	finisher = true,
 	dodge = true,
 	lightHurt = true,
 	heavyHurt = true,
@@ -242,7 +248,7 @@ local function stopConflicts(state, actionType)
 		stopType(state, "stun", f)
 		stopType(state, "startFFYL", f)
 		stopType(state, "defeat", f)
-	elseif actionType == "light" or actionType == "heavy" or actionType == "dodge" then
+	elseif actionType == "light" or actionType == "heavy" or actionType == "dodge" or actionType == "finisher" then
 		stopData(state.currentActionTrack, 0.05)
 		state.currentActionTrack = nil
 		stopType(state, "lightHurt", 0.05)
@@ -328,7 +334,7 @@ function BotAnimationService.play(botPlayer, actionType, variantIndex)
 	track:Play(fade(actionType, false), weight(actionType), speed(actionType))
 
 	if TRANSIENT_ACTIONS[actionType] then
-		if actionType == "light" or actionType == "heavy" or actionType == "dodge" then
+		if actionType == "light" or actionType == "heavy" or actionType == "dodge" or actionType == "finisher" then
 			state.currentActionTrack = track
 		end
 		local playToken = (state.transientToken or 0) + 1

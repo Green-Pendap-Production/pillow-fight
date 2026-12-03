@@ -88,6 +88,20 @@ function CoinService.addCoins(player, amount, reason)
 	return newCoins
 end
 
+-- Tambah coin + popup "+X" di CoinHudClient (dipakai reward di luar match,
+-- mis. DailyQuestService). Return saldo baru (atau nil kalau gagal).
+function CoinService.grantReward(player, amount, label)
+	local newCoins = CoinService.addCoins(player, amount, label)
+	if newCoins and CoinRewardEvent then
+		RemoteSafety.fire(CoinRewardEvent, player, {
+			total = math.floor(amount),
+			breakdown = { { label = label, amount = math.floor(amount) } },
+			balance = newCoins,
+		})
+	end
+	return newCoins
+end
+
 -- Kurangi coin (buat shop/kosmetik nanti). Return true kalau saldo cukup &
 -- berhasil dipotong, false kalau saldo kurang -- saldo gak pernah minus.
 function CoinService.spendCoins(player, amount, reason)

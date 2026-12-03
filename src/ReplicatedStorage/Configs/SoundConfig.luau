@@ -65,6 +65,23 @@ local SoundConfig = {
 		ffyl_end = "127996640721989", -- Berhasil bangun dari FFYL (endffyl2)
 	},
 
+	-- Suara animasi pembuka ronde (MatchIntroClient). Slot "" = hening,
+	-- aman dibiarkan kosong; tempel ID-nya dan langsung bunyi.
+	MATCH_INTRO_SOUNDS = {
+		round = "", -- Banner "ROUND N" menyapu masuk (whoosh / gong)
+		tick = "", -- Tiap angka 3/2/1 (pitch otomatis naik tiap angka)
+		fight = "", -- "FIGHT!" dibanting (impact / crowd roar)
+	},
+
+	-- Suara sinematik KO (KnockoutClient). swing/impact kosong = pakai
+	-- heavy_swing/heavy_impact di atas (dipelankan, kerasa slow-mo).
+	-- final_sting = aksen khusus pas "FINAL BLOW!" (opsional).
+	KNOCKOUT_SOUNDS = {
+		swing = "",
+		impact = "",
+		final_sting = "",
+	},
+
 	-- Durasi fade-out (detik) saat ffyl_loop dihentikan sebelum habis.
 	FFYL_LOOP_FADE_OUT = 0.35,
 

@@ -49,6 +49,10 @@ end
 
 local function refreshVisibility()
 	local shouldHide = isInMatch or isOnPad or isResultScreenOpen()
+	-- Attribute lokal (gak ke-replicate): sinyal "UI lobby lagi tampil" buat
+	-- UI lobby yang dibikin lewat kode (mis. LobbyEmoteClient), supaya aturan
+	-- sembunyi-nya cukup ditulis sekali di sini.
+	player:SetAttribute("LobbyHudVisible", not shouldHide)
 	setShopUIEnabled(not shouldHide)
 	setCoreUIEnabled(not shouldHide)
 end

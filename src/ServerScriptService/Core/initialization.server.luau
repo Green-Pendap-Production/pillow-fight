@@ -17,6 +17,8 @@ local TutorialBattleService = require(Services.TutorialBattleService)
 local LobbyPvPService = require(Services.LobbyPvPService)
 local ShopService = require(Services.ShopService)
 local EmojiService = require(Services.EmojiService)
+local DailyQuestService = require(Services.DailyQuestService)
+local BotSkinService = require(Services.BotSkinService)
 
 local PlayerStateRepository = require(Core.Repository.PlayerStateRepository)
 
@@ -54,6 +56,12 @@ end
 if EmojiService.init then
 	EmojiService.init()
 end
+if DailyQuestService.init then
+	DailyQuestService.init()
+end
+
+-- Muat avatar member grup buat skin bot (background, gak nge-block init).
+BotSkinService.preload()
 
 -- INIT CONTROLLERS
 if CombatController.init then
@@ -86,6 +94,9 @@ local function handlePlayerJoined(player)
 	LeaderboardService.onPlayerJoined(player)
 	-- 3. Sinkronisasi data Shop & Inventory ke client
 	ShopService.onDataLoaded(player)
+	-- 4. Daily quest + login streak (DataStore terpisah; gagal load cuma
+	--    mematikan fitur ini buat pemain tsb, gak kick)
+	DailyQuestService.onPlayerJoined(player)
 end
 
 local function handlePlayerLeaving(player)
@@ -100,6 +111,7 @@ local function handlePlayerLeaving(player)
 	-- 4. Pastikan data AntiGB (suspicionCount/escalation/ban) ke-persist & cache bersih
 	PunishmentService.cleanup(player)
 	ShopService.cleanup(player)
+	DailyQuestService.onPlayerLeaving(player)
 
 	-- 5. FIX (memory leak): hapus entry player ini dari PlayerStateRepository.
 	-- WAJIB PALING TERAKHIR -- semua langkah di atas (ArenaService, Leaderboard,

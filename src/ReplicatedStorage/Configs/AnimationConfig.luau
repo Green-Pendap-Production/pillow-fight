@@ -55,6 +55,11 @@ local AnimationConfig = {
 	},
 
 	DEFEAT_ANIMATION = "rbxassetid://123112398953969",
+
+	-- Ayunan finisher di sinematik KO (KnockoutConfig). Kosong = pakai
+	-- animasi heavy. Kalau diisi animasi khusus (R6), sesuaikan juga
+	-- KnockoutConfig.IMPACT_ANIM_TIME ke detik ayunannya kena.
+	FINISHER_ANIMATION = "",
 	MATCH_IDLE = "rbxassetid://117911095686069",
 
 	FADE_TIME = {
