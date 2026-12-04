@@ -208,6 +208,13 @@ local screenGui = create("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = playerGui,
 })
+-- Tutupi SELURUH layar fisik, termasuk area notch & strip home indicator di
+-- mobile. Default-nya ScreenGui cuma menutupi "safe area", jadi bar
+-- letterbox setinggi 10% berhenti sebelum tepi layar. Semua isi GUI ini
+-- full-layar atau di tengah, jadi aman gak kena notch.
+pcall(function()
+	screenGui.ScreenInsets = Enum.ScreenInsets.None
+end)
 
 local function makeBar(isTop)
 	return create("Frame", {

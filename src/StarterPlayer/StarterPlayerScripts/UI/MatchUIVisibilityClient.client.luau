@@ -47,8 +47,15 @@ local function setCoreUIEnabled(enabled)
 	end)
 end
 
+-- Diset IntroScript (ReplicatedFirst) selama loading screen tampil, supaya
+-- hotbar/topbar Roblox & HUD lobby tidak muncul di atas loading screen.
+local LOADING_SCREEN_ATTRIBUTE = "LoadingScreenActive"
+local function isLoadingScreenActive()
+	return player:GetAttribute(LOADING_SCREEN_ATTRIBUTE) == true
+end
+
 local function refreshVisibility()
-	local shouldHide = isInMatch or isOnPad or isResultScreenOpen()
+	local shouldHide = isInMatch or isOnPad or isResultScreenOpen() or isLoadingScreenActive()
 	-- Attribute lokal (gak ke-replicate): sinyal "UI lobby lagi tampil" buat
 	-- UI lobby yang dibikin lewat kode (mis. LobbyEmoteClient), supaya aturan
 	-- sembunyi-nya cukup ditulis sekali di sini.
@@ -60,10 +67,11 @@ end
 refreshVisibility()
 
 player:GetAttributeChangedSignal(RESULT_SCREEN_ATTRIBUTE):Connect(refreshVisibility)
+player:GetAttributeChangedSignal(LOADING_SCREEN_ATTRIBUTE):Connect(refreshVisibility)
 
 playerGui.ChildAdded:Connect(function(child)
 	if child.Name == "PlayerGui" and child:IsA("ScreenGui") then
-		child.Enabled = not (isInMatch or isOnPad or isResultScreenOpen())
+		child.Enabled = not (isInMatch or isOnPad or isResultScreenOpen() or isLoadingScreenActive())
 	end
 end)
 

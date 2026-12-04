@@ -753,6 +753,28 @@ local overlay = create("Frame", {
 	Parent = screenGui,
 })
 
+-- Bar letterbox & layar hitam di ScreenGui TERPISAH yang menutupi SELURUH
+-- layar fisik (ScreenInsets = None). ScreenGui biasa di mobile cuma
+-- menutupi "safe area" (di luar notch & strip home indicator) -- bar
+-- setinggi 10% gak ikut di-stretch Roblox ke tepi layar, jadi kelihatan
+-- gak penuh. Kartu nama tetap di screenGui (safe area) supaya gak
+-- ketutup notch. DisplayOrder 13: di bawah konten intro (14).
+local existingFullscreen = playerGui:FindFirstChild("MatchIntroFullscreenGui")
+if existingFullscreen then
+	existingFullscreen:Destroy()
+end
+local fullscreenGui = create("ScreenGui", {
+	Name = "MatchIntroFullscreenGui",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = true,
+	DisplayOrder = 13,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	Parent = playerGui,
+})
+pcall(function()
+	fullscreenGui.ScreenInsets = Enum.ScreenInsets.None
+end)
+
 local function makeBar(isTop)
 	return create("Frame", {
 		Name = isTop and "LetterboxTop" or "LetterboxBottom",
@@ -762,7 +784,7 @@ local function makeBar(isTop)
 		BackgroundColor3 = Color3.new(0, 0, 0),
 		BorderSizePixel = 0,
 		ZIndex = 1,
-		Parent = overlay,
+		Parent = fullscreenGui,
 	})
 end
 
@@ -778,7 +800,7 @@ local cover = create("Frame", {
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	ZIndex = 100,
-	Parent = screenGui,
+	Parent = fullscreenGui,
 })
 local coverToken = 0
 

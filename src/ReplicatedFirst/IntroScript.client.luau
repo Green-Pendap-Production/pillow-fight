@@ -7,7 +7,7 @@ Deskripsi   : Splash logo GreenPendap, lalu loading screen key art Pillow
               GUI dibangun lewat kode (tidak lagi pakai IntroGui di Studio).
 Penulis     : GREEN PENDAP / Yusuf Ahayy
 Tanggal     : 17 Agustus 2026
-Versi       : 2.0 (Key art HD 1920x1080 + splash GreenPendap)
+Versi       : 2.2 (Key art full layar, potong atas/samping, bawah aman)
 
 Catatan HD:
   Roblox mengecilkan setiap gambar upload ke maks 1024px. Key art
@@ -22,6 +22,7 @@ local ContentProvider = game:GetService("ContentProvider")
 local TweenService = game:GetService("TweenService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
 
 ReplicatedFirst:RemoveDefaultLoadingScreen()
 
@@ -38,6 +39,8 @@ local ART_TILES = {
 	{ 1, 1, "rbxassetid://128485383902092" },
 }
 local ART_W, ART_H = 1920, 1080
+-- Key art versi blur 480x270, pengisi layar yang lebih lebar/tinggi dari 16:9
+local ART_BLUR = "rbxassetid://136988103367517"
 
 -- Loading bar di strip gelap di bawah teks "GreenPendap Production..."
 -- (teks itu berakhir di y=1049 pada key art), jadi tidak menutupinya.
@@ -58,13 +61,40 @@ local ART_WAIT_TIMEOUT = 20 -- detik; kalau lewat, tetap lanjut daripada macet
 -- BANGUN GUI
 -- ============================================================
 local player = Players.LocalPlayer
+
+-- Sembunyikan hotbar/topbar Roblox & HUD lobby selama loading. Kembalinya
+-- diatur MatchUIVisibilityClient (sumber kebenaran CoreGui) saat attribute
+-- ini dimatikan di akhir.
+player:SetAttribute("LoadingScreenActive", true)
+pcall(function()
+	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
+end)
+pcall(function()
+	StarterGui:SetCore("TopbarEnabled", false)
+end)
+
 local playerGui = player:WaitForChild("PlayerGui")
+
+-- Dua layer:
+--   backGui  : layar penuh (termasuk area notch) -> warna latar, latar blur,
+--              dan key art yang menutupi seluruh layar ("cover").
+--   gui      : di dalam safe area perangkat -> logo splash & teks status.
+-- Key art boleh terpotong di atas (HP, lebih lebar dari 16:9) atau kiri-kanan
+-- (iPad, lebih tinggi dari 16:9). Bagian bawahnya (logo Pillow Fight, teks
+-- copyright, loading bar) dijangkar ke bawah safe area, jadi tidak pernah
+-- terpotong atau tertutup home indicator. Di PC 16:9 tampil utuh.
+local backGui = Instance.new("ScreenGui")
+backGui.Name = "LoadingScreenBack"
+backGui.ScreenInsets = Enum.ScreenInsets.None
+backGui.ResetOnSpawn = false
+backGui.DisplayOrder = 1000
+backGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "LoadingScreen"
-gui.IgnoreGuiInset = true
+gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 gui.ResetOnSpawn = false
-gui.DisplayOrder = 1000
+gui.DisplayOrder = 1001
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
 local root = Instance.new("Frame")
@@ -72,7 +102,13 @@ root.Name = "Root"
 root.Size = UDim2.fromScale(1, 1)
 root.BackgroundColor3 = SPLASH_BG
 root.BorderSizePixel = 0
-root.Parent = gui
+root.Parent = backGui
+
+local safe = Instance.new("Frame")
+safe.Name = "Safe"
+safe.Size = UDim2.fromScale(1, 1)
+safe.BackgroundTransparency = 1
+safe.Parent = gui
 
 -- Splash logo GreenPendap
 local logo = Instance.new("ImageLabel")
@@ -84,40 +120,62 @@ logo.BackgroundTransparency = 1
 logo.Image = LOGO_IMAGE
 logo.ImageTransparency = 1
 logo.ZIndex = 2
-logo.Parent = root
+logo.Parent = safe
 local logoAspect = Instance.new("UIAspectRatioConstraint")
 logoAspect.AspectRatio = 1
 logoAspect.Parent = logo
 
--- Key art: selalu menutupi layar (cover). Dijangkar ke bawah, jadi kalau
--- layar lebih lebar dari 16:9 yang terpotong langit di atas, bukan teks
--- copyright di bawah.
-local art = Instance.new("Frame")
-art.Name = "Art"
-art.AnchorPoint = Vector2.new(0.5, 1)
-art.Position = UDim2.fromScale(0.5, 1)
-art.Size = UDim2.fromOffset(ART_W, ART_H)
-art.BackgroundTransparency = 1
-art.ZIndex = 1
-art.Parent = root
+-- Satu salinan key art (4 tile). Ukurannya diatur layoutArt().
+local function makeArt(name: string, parent: Instance, tint: Color3): (Frame, { ImageLabel })
+	local frame = Instance.new("Frame")
+	frame.Name = name
+	frame.AnchorPoint = Vector2.new(0.5, 0.5)
+	frame.Position = UDim2.fromScale(0.5, 0.5)
+	frame.Size = UDim2.fromOffset(ART_W, ART_H)
+	frame.BackgroundTransparency = 1
+	frame.ZIndex = 1
+	frame.Parent = parent
 
-local tiles: { ImageLabel } = {}
-for _, t in ART_TILES do
-	local tile = Instance.new("ImageLabel")
-	tile.Name = string.format("Tile_%d_%d", t[1], t[2])
-	tile.Position = UDim2.fromScale(t[2] * 0.5, t[1] * 0.5)
-	tile.Size = UDim2.fromScale(0.5, 0.5)
-	tile.BackgroundTransparency = 1
-	tile.BorderSizePixel = 0
-	tile.Image = t[3]
-	-- 0.99, bukan 1: gambar transparan penuh tidak di-render, jadi
-	-- teksturnya tidak pernah dimuat ke GPU (IsLoaded tetap false).
-	-- Di 0.99 tidak kelihatan, tapi sudah termuat penuh saat fade-in.
-	tile.ImageTransparency = 0.99
-	tile.ScaleType = Enum.ScaleType.Stretch
-	tile.Parent = art
-	table.insert(tiles, tile)
+	local list: { ImageLabel } = {}
+	for _, t in ART_TILES do
+		local tile = Instance.new("ImageLabel")
+		tile.Name = string.format("Tile_%d_%d", t[1], t[2])
+		tile.Position = UDim2.fromScale(t[2] * 0.5, t[1] * 0.5)
+		tile.Size = UDim2.fromScale(0.5, 0.5)
+		tile.BackgroundTransparency = 1
+		tile.BorderSizePixel = 0
+		tile.Image = t[3]
+		tile.ImageColor3 = tint
+		-- 0.99, bukan 1: gambar transparan penuh tidak di-render, jadi
+		-- teksturnya tidak pernah dimuat ke GPU (IsLoaded tetap false).
+		-- Di 0.99 tidak kelihatan, tapi sudah termuat penuh saat fade-in.
+		tile.ImageTransparency = 0.99
+		tile.ScaleType = Enum.ScaleType.Stretch
+		tile.Parent = frame
+		table.insert(list, tile)
+	end
+	return frame, list
 end
+
+-- Versi blur kecil (480x270) di belakang key art: mengisi strip tipis di
+-- bawah safe area (area home indicator HP) supaya menyatu dengan bagian
+-- bawah key art yang gelap.
+local backdrop = Instance.new("ImageLabel")
+backdrop.Name = "Backdrop"
+backdrop.AnchorPoint = Vector2.new(0.5, 0.5)
+backdrop.Position = UDim2.fromScale(0.5, 0.5)
+backdrop.Size = UDim2.fromOffset(ART_W, ART_H)
+backdrop.BackgroundTransparency = 1
+backdrop.Image = ART_BLUR
+backdrop.ImageColor3 = Color3.fromRGB(150, 130, 112)
+backdrop.ImageTransparency = 0.99 -- lihat catatan 0.99 di makeArt
+backdrop.ScaleType = Enum.ScaleType.Stretch
+backdrop.Parent = root
+local backdropTiles: { ImageLabel } = { backdrop }
+-- Key art utama: menutupi layar, bagian bawah dijangkar ke bawah safe area
+local art, tiles = makeArt("Art", root, Color3.new(1, 1, 1))
+art.AnchorPoint = Vector2.new(0.5, 1)
+art.ZIndex = 2 -- di atas latar blur
 
 -- Loading bar (koordinat key art, jadi selalu pas di bawah teks)
 local barTrack = Instance.new("Frame")
@@ -150,12 +208,14 @@ local fillGradient = Instance.new("UIGradient")
 fillGradient.Color = ColorSequence.new(BAR_FILL_A, BAR_FILL_B)
 fillGradient.Parent = barFill
 
--- Teks status di pojok kanan bawah layar (area gelap, jauh dari teks copyright)
+-- Teks status di pojok kanan bawah safe area (area gelap key art, jauh dari
+-- teks copyright di tengah). Di safe area supaya tidak ikut terpotong saat
+-- key art terpotong kiri-kanan atau tertutup notch.
 local status = Instance.new("TextLabel")
 status.Name = "Status"
 status.AnchorPoint = Vector2.new(1, 1)
-status.Position = UDim2.new(1, -28, 1, -18)
-status.Size = UDim2.fromScale(0.26, 0.045)
+status.Position = UDim2.new(1, -16, 1, -8)
+status.Size = UDim2.fromScale(0.28, 0.05)
 status.BackgroundTransparency = 1
 status.FontFace = FONT
 status.Text = "Loading..."
@@ -164,27 +224,47 @@ status.TextXAlignment = Enum.TextXAlignment.Right
 status.TextColor3 = TEXT_COLOR
 status.TextTransparency = 1
 status.ZIndex = 5
-status.Parent = root
+status.Parent = safe
 local statusStroke = Instance.new("UIStroke")
 statusStroke.Color = TEXT_STROKE
 statusStroke.Thickness = 2
 statusStroke.Transparency = 1
 statusStroke.Parent = status
 
--- Ukuran "cover", dibulatkan genap supaya batas antar tile jatuh di
--- piksel bulat (tidak ada garis sambungan).
+-- Ukuran dibulatkan genap supaya batas antar tile jatuh di piksel bulat
+-- (tidak ada garis sambungan).
+local function evenSize(scale: number): UDim2
+	return UDim2.fromOffset(math.ceil(ART_W * scale / 2) * 2, math.ceil(ART_H * scale / 2) * 2)
+end
+
 local function layoutArt()
 	local screen = root.AbsoluteSize
-	if screen.X <= 0 or screen.Y <= 0 then
+	if screen.X <= 0 or screen.Y <= 0 or safe.AbsoluteSize.Y <= 0 then
 		return
 	end
-	local scale = math.max(screen.X / ART_W, screen.Y / ART_H)
-	local w = math.ceil(ART_W * scale / 2) * 2
-	local h = math.ceil(ART_H * scale / 2) * 2
-	art.Size = UDim2.fromOffset(w, h)
+
+	-- Bawah safe area, dalam koordinat lokal root (layar penuh)
+	local safeBottom = math.floor(safe.AbsolutePosition.Y + safe.AbsoluteSize.Y - root.AbsolutePosition.Y + 0.5)
+
+	-- Cukup besar untuk selebar layar DAN setinggi dari atas layar sampai
+	-- bawah safe area. Kelebihannya terpotong di atas / kiri-kanan.
+	local size = evenSize(math.max(screen.X / ART_W, safeBottom / ART_H))
+	art.Size = size
+	art.Position = UDim2.new(0.5, 0, 0, safeBottom)
+
+	-- Di HP kecil bar 10/1080 jadi < 4px; paksa minimal 4px (masih muat di
+	-- celah antara teks copyright dan tepi bawah gambar).
+	local barPx = math.max(4, math.floor(size.Y.Offset * BAR_H / ART_H + 0.5))
+	barTrack.Size = UDim2.new(BAR_W / ART_W, 0, 0, barPx)
+
+	-- Latar blur menutupi seluruh layar (+4px supaya tepinya tidak terlihat)
+	local cover = evenSize(math.max(screen.X / ART_W, screen.Y / ART_H))
+	backdrop.Size = UDim2.fromOffset(cover.X.Offset + 4, cover.Y.Offset + 4)
 end
+safe:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutArt)
 root:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutArt)
 
+backGui.Parent = playerGui
 gui.Parent = playerGui
 layoutArt()
 
@@ -218,17 +298,20 @@ end
 -- ============================================================
 -- 1. PRELOAD KEY ART DI BELAKANG LAYAR (selama splash logo jalan)
 -- ============================================================
+local allTiles: { ImageLabel } = table.clone(tiles)
+table.move(backdropTiles, 1, #backdropTiles, #allTiles + 1, allTiles)
+
 local artReady = false
 task.spawn(function()
 	local failed = false
-	safePreload(tiles, function(contentId, fetchStatus)
+	safePreload(allTiles, function(contentId, fetchStatus)
 		if fetchStatus == Enum.AssetFetchStatus.Failure then
 			failed = true
 			warn("[IntroScript] Gagal memuat tile key art:", contentId)
 		end
 	end)
 	local t0 = os.clock()
-	while not failed and not allLoaded(tiles) and os.clock() - t0 < ART_WAIT_TIMEOUT do
+	while not failed and not allLoaded(allTiles) and os.clock() - t0 < ART_WAIT_TIMEOUT do
 		task.wait()
 	end
 	artReady = true
@@ -259,7 +342,7 @@ end
 -- ============================================================
 -- 3. TAMPILKAN LOADING SCREEN
 -- ============================================================
-for _, tile in tiles do
+for _, tile in allTiles do
 	tween(tile, 0.8, { ImageTransparency = 0 }, Enum.EasingStyle.Sine)
 end
 tween(barTrack, 0.8, { BackgroundTransparency = 0.25 })
@@ -283,7 +366,7 @@ end
 -- ============================================================
 local gameAssets = workspace:GetDescendants()
 for _, item in ipairs(playerGui:GetDescendants()) do
-	if not item:IsDescendantOf(gui) then
+	if not item:IsDescendantOf(gui) and not item:IsDescendantOf(backGui) then
 		table.insert(gameAssets, item)
 	end
 end
@@ -362,7 +445,8 @@ task.wait(0.8)
 -- 5. FADE OUT
 -- ============================================================
 local FADE = 1.0
-for _, tile in tiles do
+player:SetAttribute("LoadingScreenActive", false)
+for _, tile in allTiles do
 	tween(tile, FADE, { ImageTransparency = 1 }, Enum.EasingStyle.Sine)
 end
 tween(barTrack, FADE, { BackgroundTransparency = 1 })
@@ -373,3 +457,4 @@ tween(statusStroke, FADE, { Transparency = 1 })
 tween(root, FADE, { BackgroundTransparency = 1 }, Enum.EasingStyle.Sine).Completed:Wait()
 
 gui:Destroy()
+backGui:Destroy()
